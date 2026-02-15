@@ -1,98 +1,191 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import type { Socket } from 'socket.io-client';
+import { StyleSheet, View, TextInput, Alert, SafeAreaView, ScrollView, TouchableOpacity, Button } from 'react-native';
+import * as Network from 'expo-network';
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
+import Tablero from './Tablero';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
+
+// Tablero de ejemplo 10x10
+const INITIAL_BOARD = [
+  ['S', 'O', 'C', 'K', 'E', 'T', 'A', 'B', 'C', 'D'],
+  ['R', 'E', 'A', 'C', 'T', 'N', 'A', 'T', 'I', 'V'],
+  ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'],
+  ['H', 'O', 'S', 'T', 'G', 'A', 'M', 'E', 'K', 'L'],
+  ['M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V'],
+  ['W', 'I', 'F', 'I', 'Z', 'A', 'B', 'C', 'D', 'E'],
+  ['F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O'],
+  ['P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y'],
+  ['Z', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'],
+  ['J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S'],
+];
+
+const WORDS = ['SOCKET', 'REACT', 'HOST', 'WIFI'];
 
 export default function HomeScreen() {
-  return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+  const [role, setRole] = useState<'host' | 'guest' | null>(null);
+  const [ipAddress, setIpAddress] = useState('');
+  const [hostIpInput, setHostIpInput] = useState('');
+  const [socket, setSocket] = useState<Socket | null>(null);
+  const [remoteFoundCells, setRemoteFoundCells] = useState<any[]>([]);
+  const [gameStatus, setGameStatus] = useState('disconnected');
+  useEffect(() => {
+    (async () => {
+      try {
+        const ip = await Network.getIpAddressAsync();
+        setIpAddress(ip || 'Desconocida');
+      } catch (e) {
+        console.log('Error obteniendo IP', e);
+      }
+    })();
+  }, []);
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+  const connectToServer = async (ip: string) => {
+    try {
+      const mod = await import('socket.io-client');
+      const ioFn = (mod as any).io || (mod as any).default || mod;
+      const newSocket = ioFn(`http://${ip}:3000`, { transports: ['websocket'] });
+
+      newSocket.on('connect', () => {
+        setGameStatus('playing');
+        Alert.alert('Conectado', '¡Te has unido a la partida!');
+      });
+
+      newSocket.on('update_board', (data: any) => {
+        setRemoteFoundCells(prev => [...prev, ...data.coordinates]);
+      });
+
+      setSocket(newSocket as any);
+    } catch (e) {
+      console.log('Error cargando o conectando socket.io-client', e);
+      Alert.alert('Error', 'No se pudo conectar al servidor');
+    }
+  };
+
+  const onPalabraEncontrada = (palabra: string, coordinates: any[]) => {
+    if (socket) {
+      socket.emit('found_word', { word: palabra, coordinates });
+    }
+    Alert.alert("¡Encontrado!", `Encontraste: ${palabra}`);
+  };
+
+  if (!role) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <ThemedView style={styles.contentContainer}>
+          <ThemedText type="title" style={styles.title}>Multiplayer</ThemedText>
+          <ThemedText style={styles.subtitle}>Selecciona tu modo de juego</ThemedText>
+          <View style={styles.cardRow}>
+            <TouchableOpacity style={styles.card} onPress={() => setRole('host')}>
+              <ThemedText style={styles.cardTitle}>👑\nSoy Host</ThemedText>
+              <ThemedText style={styles.cardDesc}>Crea una nueva partida y comparte el código</ThemedText>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.card} onPress={() => setRole('guest')}>
+              <ThemedText style={styles.cardTitle}>🎯\nSoy Invitado</ThemedText>
+              <ThemedText style={styles.cardDesc}>Únete a una partida existente</ThemedText>
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity style={styles.backButton} onPress={() => setRole(null)}>
+            <ThemedText style={styles.backText}>← Volver al Menú</ThemedText>
+          </TouchableOpacity>
+        </ThemedView>
+      </SafeAreaView>
+    );
+  }
+
+  if (gameStatus === 'disconnected') {
+    return (
+      <SafeAreaView style={styles.container}>
+        <ThemedView style={styles.contentContainer}>
+          <ThemedText type="title" style={styles.title}>{role === 'host' ? 'Configurar Host' : 'Unirse como Invitado'}</ThemedText>
+          <ThemedText>Ingresa la IP del Servidor (PC):</ThemedText>
+          <TextInput
+            style={styles.input}
+            placeholder="Ej: 192.168.1.5"
+            value={hostIpInput}
+            onChangeText={setHostIpInput}
+            keyboardType="numeric"
+            placeholderTextColor="#888"
+          />
+          <Button title="Conectar" onPress={() => connectToServer(hostIpInput)} />
+          <View style={{ height: 10 }} />
+          <Button title="Volver" onPress={() => setRole(null)} color="red" />
+        </ThemedView>
+      </SafeAreaView>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.container}>
+      <ScrollView contentContainerStyle={styles.scrollContainer}>
+        <ThemedText type="title" style={styles.title}>Sopa de Letras</ThemedText>
+        <ThemedText style={styles.subtitle}>Rol: {role.toUpperCase()}</ThemedText>
+        
+        <Tablero 
+          tablero={INITIAL_BOARD}
+          palabras={WORDS}
+          onPalabraEncontrada={onPalabraEncontrada}
+          palabrasEncontradasRemotas={remoteFoundCells}
+        />
+        
+        <View style={styles.footer}>
+          <ThemedText>Palabras a encontrar:</ThemedText>
+          <ThemedText type="defaultSemiBold">{WORDS.join(', ')}</ThemedText>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
+  container: {
+    flex: 1,
+    backgroundColor: '#fff',
+  },
+  cardRow: { flexDirection: 'row', gap: 20, marginTop: 20, marginBottom: 20 },
+  card: { flex: 1, backgroundColor: '#e8f8f5', padding: 24, borderRadius: 16, alignItems: 'center', marginHorizontal: 8 },
+  cardTitle: { fontSize: 22, textAlign: 'center', marginBottom: 8 },
+  cardDesc: { textAlign: 'center', color: '#444' },
+  backButton: { marginTop: 12, backgroundColor: '#dfe7ff', paddingVertical: 10, paddingHorizontal: 20, borderRadius: 24 },
+  backText: { color: '#1f3bff' },
+  scrollContainer: {
     alignItems: 'center',
-    gap: 8,
+    paddingVertical: 20,
   },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
+  contentContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
   },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
+  title: {
+    marginBottom: 20,
+    textAlign: 'center',
+  },
+  subtitle: {
+    fontSize: 16,
+    marginBottom: 20,
+    color: '#666',
+  },
+  buttonContainer: {
+    width: '100%',
+    maxWidth: 300,
+  },
+  input: {
+    height: 40,
+    borderColor: 'gray',
+    borderWidth: 1,
+    width: '80%',
+    marginBottom: 20,
+    paddingHorizontal: 10,
+    marginTop: 10,
+    borderRadius: 5,
+    color: '#000',
+  },
+  footer: {
+    marginTop: 20,
+    padding: 10,
+    alignItems: 'center',
   },
 });
